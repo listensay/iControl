@@ -260,6 +260,15 @@ final class ControlModel: ObservableObject {
     func viewerEvent(_ event: [String: Any], source: URL?) {
         guard source == viewerURL, wantsConnection else { return }
         switch event["type"] as? String {
+        case "viewerCursor":
+            guard let visible = event["visible"] as? Bool else { return }
+            if !visible { fpsController.setOrdinaryCursor(nil, from: .viewer) }
+            else if EdgePointerSession.current(for: self) != nil, NSApp.isActive,
+                    viewerDriver.webView?.window?.isKeyWindow == true,
+                    let x = event["x"] as? Double, let y = event["y"] as? Double {
+                fpsController.setOrdinaryCursor(.init(x: x, y: y), from: .viewer)
+            }
+            return // high-frequency hover must not resynchronize SwiftUI or the FPS layout
         case "fpsLayoutEdit", "fpsLayoutCommand":
             fpsController.layoutEvent(event)
             return

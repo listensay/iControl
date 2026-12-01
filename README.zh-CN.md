@@ -8,7 +8,7 @@
 
 [下载 Mac 版](https://github.com/listensay/icontrol/releases) · [前提准备与使用教程](docs/SETUP.zh-CN.md) · [English setup guide](docs/SETUP.md)
 
-Mac **1.4.12（20）** · Apple Silicon · macOS 14+ · iPad FPS 控制端 **1.4.1**
+Mac **1.4.13（21）** · Apple Silicon · macOS 14+ · iPad FPS 控制端 **1.4.2**
 
 ## 游戏内画面
 

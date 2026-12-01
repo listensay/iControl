@@ -157,7 +157,10 @@ static void renderer_update(bool visible, FPSContact point, unsigned rotation) {
                                           screen.origin.y + physical.y * screen.size.height);
                 tip = [gCursorWindow convertPoint:tip fromCoordinateSpace:UIScreen.mainScreen.fixedCoordinateSpace];
                 gCursorLayer.position = tip;
-                gCursorLayer.affineTransform = CGAffineTransformMakeRotation(-(double)rotation * M_PI_2);
+                // Scale about the tip (anchorPoint == zero), not the centre: the
+                // larger 48-point arrow must still point at the exact touch.
+                gCursorLayer.affineTransform = CGAffineTransformScale(
+                    CGAffineTransformMakeRotation(-(double)rotation * M_PI_2), 1.6, 1.6);
                 gCursorLayer.hidden = NO; atomic_store(&gCursorVisible, true);
             } else { gCursorLayer.hidden = YES; atomic_store(&gCursorVisible, false); }
             [CATransaction commit];

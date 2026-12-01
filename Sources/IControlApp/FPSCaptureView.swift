@@ -28,6 +28,12 @@ final class FPSCaptureView: NSView {
               bounds.contains(point) else { return nil }
         return self
     }
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        guard showingPointer, let r = controller?.renderedViewport else { return }
+        let rect = NSRect(x: r.x, y: bounds.height - r.y - r.height, width: r.width, height: r.height)
+        addCursorRect(bounds.intersection(rect), cursor: GamePointer.cursor)
+    }
     override func mouseDown(with event: NSEvent) { controller?.capture() }
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 100, !event.isARepeat { controller?.toggleCapture() }
@@ -78,10 +84,11 @@ final class FPSCaptureView: NSView {
     func updateCursorMode(_ show: Bool) {
         guard inputCaptured, show != showingPointer else { return }
         showingPointer = show; pointerPressed = false; lastMouseLocation = nil
+        window?.invalidateCursorRects(for: self)
         if show {
             CGAssociateMouseAndMouseCursorPosition(1)
             if cursorHidden { NSCursor.unhide(); cursorHidden = false }
-            NSCursor.arrow.set(); ignoredWarpMove = false
+            GamePointer.cursor.set(); ignoredWarpMove = false
             if let window, let rect = controller?.renderedViewport {
                 let local = NSPoint(x: rect.x + rect.width / 2, y: bounds.height - rect.y - rect.height / 2)
                 let screen = window.convertPoint(toScreen: convert(local, to: nil))
@@ -195,7 +202,9 @@ final class FPSCaptureView: NSView {
     func restoreCursor() {
         guard inputCaptured || originalPointer != nil || cursorHidden || monitor != nil else { return }
         inputCaptured = false; captureStartedAt = 0; previousModifiers = []
+        if showingPointer { NSCursor.arrow.set() }
         showingPointer = false; pointerPressed = false
+        window?.invalidateCursorRects(for: self)
         lastMouseLocation = nil; ignoredWarpMove = false
         if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
         for observer in observers {

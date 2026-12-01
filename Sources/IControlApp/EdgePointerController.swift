@@ -182,7 +182,7 @@ final class EdgePointerController: ObservableObject {
         }
         guard monitor != nil else { fail("无法接收窗口鼠标事件，已取消跨屏。"); return }
         controlling = true
-        model?.fpsController.beginEdgeCursor(at: r.cursorPoint)
+        model?.fpsController.setOrdinaryCursor(r.cursorPoint, from: .edge)
     }
 
     private func consume(_ event: NSEvent) -> Bool {
@@ -218,7 +218,7 @@ final class EdgePointerController: ObservableObject {
 
     private func send(_ r: Ride, wheel: Int = 0) {
         guard r.pending < 8 else { fail("画面输入积压，鼠标已返回 Mac。"); return }
-        model?.fpsController.moveEdgeCursor(to: r.cursorPoint)
+        model?.fpsController.setOrdinaryCursor(r.cursorPoint, from: .edge)
         r.dirty = false; r.pending += 1; r.lastSend = now
         r.channel.send(r.point, pressed: r.pressed, wheel: wheel) { [weak self, weak r] ok in
             guard let self, let r, self.ride === r else { return }
@@ -236,7 +236,7 @@ final class EdgePointerController: ObservableObject {
         disarm()
         guard let r = ride else { return }
         ride = nil; r.channel.end(at: r.point)
-        model?.fpsController.endEdgeCursor()
+        model?.fpsController.setOrdinaryCursor(nil, from: .edge)
         if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
         let gameOwnsCursor = model?.fpsController.captured == true
         if r.ownsCursor, !gameOwnsCursor {

@@ -27,8 +27,14 @@ struct ContentView: View {
         .frame(minWidth: 940, minHeight: 660)
         .background(Color(nsColor: .windowBackgroundColor))
         .tint(.blue)
-        .onChange(of: EdgePointerSession.current(for: model), initial: true) { _, _ in
+        .onChange(of: EdgePointerSession.current(for: model), initial: true) { _, session in
+            if session == nil { fps.setOrdinaryCursor(nil, from: .viewer) }
             model.edgePointer.synchronize(with: model)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { note in
+            if let window = note.object as? NSWindow, window === model.viewerDriver.webView?.window {
+                fps.setOrdinaryCursor(nil, from: .viewer)
+            }
         }
         .onDisappear { model.edgePointer.detach() }
         .sheet(isPresented: $model.showInstaller) {

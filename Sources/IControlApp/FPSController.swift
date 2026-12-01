@@ -5,8 +5,16 @@ import IControlCore
 
 @MainActor
 final class FPSController: ObservableObject {
+    enum OrdinaryCursorSource { case viewer, edge }
+
     @Published var enabled = false {
-        willSet { if newValue && !enabled { beforeGameMode?() } }
+        willSet {
+            if newValue && !enabled {
+                beforeGameMode?()
+                link?.setDeviceCursor(nil)
+                clearOrdinaryCursor()
+            }
+        }
         didSet { if !enabled { calibration = nil; cancelLayoutEditing(); stopLink() }; synchronize() }
     }
     var beforeGameMode: (() -> Void)?
@@ -53,10 +61,11 @@ final class FPSController: ObservableObject {
     private var device: USBDevice?
     private var accessToken = ""
     private var sessionTokens: [String: String] = [:]
-    // Ordinary cross-screen clicks use VNC. When this iPad also has the cursor
-    // service installed, borrow the same authenticated link for a visible dot.
-    private var edgeCursorPoint: FPSPoint?
-    private var needsInputLink: Bool { enabled || edgeCursorPoint != nil }
+    // Ordinary input stays on VNC; only the passive arrow uses the FPS link.
+    // Edge capture takes priority over delayed hover messages from WebKit.
+    private var ordinaryCursor: (source: OrdinaryCursorSource, point: FPSPoint)?
+    private var cursorIdleTask: Task<Void, Never>?
+    private var needsInputLink: Bool { enabled || ordinaryCursor != nil || cursorIdleTask != nil }
     private var link: FPSUSBLink?
     // Only AppKit/SwiftUI feedback is resolved here. The link owns gameplay state.
     private var keyFeedback: [String: (action: String?, togglesCursor: Bool)] = [:]
@@ -100,7 +109,7 @@ final class FPSController: ObservableObject {
     var tokenForInstallation: String? { accessToken.isEmpty ? nil : accessToken }
     var deviceCursorHint: String {
         if deviceCursorAvailable { return "iPad 游戏画面指针已就绪" }
-        return supportsDeviceCursor ? "iPad 指针显示进程未就绪；若呼出后仍不显示，请在安装器中更新至 1.4.1"
+        return supportsDeviceCursor ? "iPad 指针显示进程未就绪；若呼出后仍不显示，请在安装器中更新至 1.4.2"
             : "iPad 指针需安装 / 配置 1.4.0 控制端"
     }
 
@@ -135,7 +144,7 @@ final class FPSController: ObservableObject {
         if self.videoReady != videoReady { self.videoReady = videoReady }
         if !videoReady {
             renderedViewport = nil
-            if link != nil || connecting || captured { stopLink() }
+            if ordinaryCursor != nil || cursorIdleTask != nil || link != nil || connecting || captured { stopLink() }
         }
         synchronize()
     }
@@ -198,7 +207,7 @@ final class FPSController: ObservableObject {
             case .success(let link):
                 self.link = link; supportsDeviceCursor = link.supportsDeviceCursor; ready = true
                 status = isEditingLayout ? "拖动按键移动位置，拖动角点调整大小。" : "点击画面或按 F8 捕获鼠标；F8 释放。"
-                if let edgeCursorPoint { link.setDeviceCursor(.init(point: edgeCursorPoint)) }
+                if let ordinaryCursor { link.setDeviceCursor(.init(point: ordinaryCursor.point)) }
                 log?("FPS USB 多点触摸通道已连接。")
             case .failure(let error): status = error.localizedDescription
             }
@@ -219,7 +228,9 @@ final class FPSController: ObservableObject {
             roundTripMilliseconds = milliseconds
             if remoteContacts != contacts { remoteContacts = contacts }
         case .failed(let message):
-            stopLink(); status = message; log?(message)
+            let hover = ordinaryCursor
+            stopLink(); ordinaryCursor = hover // retry on the next connection refresh, even if stationary
+            status = message; log?(message)
         case .deviceCursor(let available, let visible):
             if deviceCursorAvailable != available { deviceCursorAvailable = available }
             if deviceCursorVisible != visible { deviceCursorVisible = visible }
@@ -227,20 +238,33 @@ final class FPSController: ObservableObject {
         }
     }
 
-    func beginEdgeCursor(at point: FPSPoint) {
-        guard !enabled, videoReady, point.isValid else { return }
-        edgeCursorPoint = point
-        synchronize()
+    func setOrdinaryCursor(_ point: FPSPoint?, from source: OrdinaryCursorSource) {
+        guard !enabled, videoReady else { return }
+        if let point {
+            guard point.isValid, source == .edge || ordinaryCursor?.source != .edge else { return }
+            let first = ordinaryCursor == nil
+            if ordinaryCursor?.source == source, ordinaryCursor?.point == point { return }
+            cursorIdleTask?.cancel(); cursorIdleTask = nil
+            ordinaryCursor = (source, point)
+            if let link { link.setDeviceCursor(.init(point: point)) }
+            else if first { synchronize() }
+        } else {
+            guard ordinaryCursor?.source == source else { return }
+            ordinaryCursor = nil
+            link?.setDeviceCursor(nil)
+            guard link != nil || connecting else { return }
+            // Hide now, but avoid reauthenticating on every brief trip across a letterbox bar.
+            cursorIdleTask = Task { [weak self] in
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                guard let self, !self.enabled, self.ordinaryCursor == nil else { return }
+                if self.ready { self.lastAttempt = 0 }
+                self.stopLink()
+            }
+        }
     }
-    func moveEdgeCursor(to point: FPSPoint) {
-        guard !enabled, edgeCursorPoint != nil, point.isValid, point != edgeCursorPoint else { return }
-        edgeCursorPoint = point
-        link?.setDeviceCursor(.init(point: point))
-    }
-    func endEdgeCursor() {
-        guard edgeCursorPoint != nil else { return }
-        edgeCursorPoint = nil
-        if !enabled { stopLink() }
+
+    private func clearOrdinaryCursor() {
+        cursorIdleTask?.cancel(); cursorIdleTask = nil; ordinaryCursor = nil
     }
 
     func toggleCapture() { captured ? releaseCapture() : capture() }
@@ -621,7 +645,7 @@ final class FPSController: ObservableObject {
         do { try library.save(to: libraryURL) } catch { status = "FPS 配置保存失败：\(error.localizedDescription)" }
     }
     private func stopLink() {
-        edgeCursorPoint = nil
+        clearOrdinaryCursor()
         setDirectView(false)
         stopLayoutTest()
         releaseCapture(); link?.stop(); link = nil; ready = false; connecting = false

@@ -214,7 +214,7 @@ struct InstallerView: View {
                         }
                         Toggle("把控制凭据保存到 Mac 钥匙串", isOn: $state.savePassword).toggleStyle(.checkbox).font(.system(size: 11))
                         Toggle("安装 FPS 多点触摸控制端（含 iPad 游戏指针）", isOn: $state.installFPS).toggleStyle(.checkbox).font(.system(size: 11))
-                        Text("FPS 模式支持同时移动、转向和开火。1.4.1 控制端可在游戏指针进程退出后自动恢复；连接后可查看 iPad 指针状态。")
+                        Text("FPS 模式支持同时移动、转向和开火。1.4.2 控制端采用统一的大号箭头，支持普通模式悬停显示，并可在指针进程退出后自动恢复。")
                             .font(.system(size: 11)).foregroundStyle(.secondary).lineSpacing(3)
                         HStack(spacing: 22) {
                             Picker("分辨率", selection: $state.scale) {

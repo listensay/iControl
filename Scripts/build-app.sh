@@ -13,7 +13,7 @@ ICONTROL_PACKAGES="$ICONTROL_ROOT/Sources/IControlApp/Resources/ServerPackages"
 mkdir -p "$ICONTROL_DIST" "$ICONTROL_ROOT/work"
 case "${1:-}" in
   '') "$ICONTROL_ROOT/Scripts/build-fps-daemon.sh" ;;
-  --bundled-fps) ;; # Keep the signed device binary that was exercised on hardware.
+  --bundled-fps) ;; # Keep the signed device binary committed with its corresponding source.
   *) printf 'Usage: %s [--bundled-fps]\n' "$0" >&2; exit 2 ;;
 esac
 python3 Tools/verify-fps-package.py

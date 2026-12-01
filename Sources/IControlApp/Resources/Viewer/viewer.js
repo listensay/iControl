@@ -17,12 +17,48 @@ function showNotice(text) {
 // Native edge input owns one ordinary VNC socket, never the FPS link. Keep DOM
 // input view-only for that lease so a queued noVNC move cannot undo a touch.
 let edge = null;
+
+// Ordinary clicks and drags still belong entirely to noVNC. This bridge only
+// mirrors the hotspot; stationary hover must never synthesize a touch.
+let hoverFrame = null, hoverPoint = null, hoverSent = false;
+function clearHover() {
+  if (hoverFrame !== null) cancelAnimationFrame(hoverFrame);
+  hoverFrame = null; hoverPoint = null;
+  if (hoverSent) { hoverSent = false; post('viewerCursor', { visible: false }); }
+}
+function syncCursorStyle() {
+  target.classList.toggle('ordinary-control', !edge && !fpsEnabled && connection?._rfbConnectionState === 'connected');
+}
+function trackHover(event) {
+  const rfb = connection;
+  if (edge || fpsEnabled || document.hidden || !rfb || rfb.viewOnly ||
+      rfb._rfbConnectionState !== 'connected' || event.target !== rfb._canvas) return;
+  const rect = rfb._canvas.getBoundingClientRect();
+  const x = event.clientX - rect.left, y = event.clientY - rect.top;
+  if (x < 0 || y < 0 || x >= rect.width || y >= rect.height || !rfb._fbWidth || !rfb._fbHeight) {
+    clearHover(); return;
+  }
+  // Use the same framebuffer pixels as noVNC's _sendMouse, not the web view's bounds.
+  hoverPoint = { x: Math.min(1, rfb._display.absX(x) / Math.max(1, rfb._fbWidth - 1)),
+                 y: Math.min(1, rfb._display.absY(y) / Math.max(1, rfb._fbHeight - 1)) };
+  if (hoverFrame === null) hoverFrame = requestAnimationFrame(() => {
+    hoverFrame = null; hoverSent = true;
+    post('viewerCursor', { visible: true, ...hoverPoint });
+  });
+}
+for (const type of ['mouseover', 'mousemove', 'mousedown', 'mouseup']) {
+  target.addEventListener(type, trackHover, { capture: true, passive: true });
+}
+target.addEventListener('mouseout', event => {
+  if (event.target === connection?._canvas && document.captureElement !== event.target) clearHover();
+}, true);
 function endEdgePointer(id, x, y) {
   const e = edge;
   if (!e || e.id !== id) return;
   edge = null;
   clearTimeout(e.timeout);
   e.marker.remove();
+  syncCursorStyle();
   if (e.rfb !== connection || e.rfb._rfbConnectionState !== 'connected') return;
   try {
     if (e.width === e.rfb._fbWidth && e.height === e.rfb._fbHeight &&
@@ -57,7 +93,6 @@ function updateEdgePointer(id, x, y, pressed, wheel) {
   const rect = rfb._canvas.getBoundingClientRect();
   e.marker.style.left = `${rect.left + x * Math.max(0, rect.width - 1)}px`;
   e.marker.style.top = `${rect.top + y * Math.max(0, rect.height - 1)}px`;
-  e.marker.style.background = pressed ? '#3185ff' : 'transparent';
   clearTimeout(e.timeout);
   e.timeout = setTimeout(() => endEdgePointer(id), 2000);
   return true;
@@ -68,10 +103,11 @@ function beginEdgePointer(id, x, y) {
       rfb._mouseButtonMask || !rfb._fbWidth || !rfb._fbHeight || !rfb._canvas || document.hidden) return null;
   const marker = document.createElement('div');
   marker.setAttribute('aria-hidden', 'true');
-  marker.style.cssText = 'position:fixed;z-index:4;width:13px;height:13px;transform:translate(-50%,-50%);' +
-    'border-radius:50%;border:2px solid white;box-shadow:0 0 0 1px #162136,0 1px 4px #0008;pointer-events:none';
+  clearHover();
+  marker.className = 'edge-pointer';
   document.body.append(marker);
   edge = { id, rfb, marker, width: rfb._fbWidth, height: rfb._fbHeight, x: 0, y: 0, mask: -1 };
+  syncCursorStyle();
   try {
     // noVNC's viewOnly setter flips the flag BEFORE ungrab; release any keys
     // from the ordinary focused viewer while the server still accepts key-up.
@@ -81,15 +117,17 @@ function beginEdgePointer(id, x, y) {
   } catch (error) { endEdgePointer(id); throw error; }
   return null;
 }
-window.addEventListener('pagehide', closeEdgePointer);
-window.addEventListener('blur', closeEdgePointer);
-window.addEventListener('visibilitychange', () => { if (document.hidden) closeEdgePointer(); }, true);
+function leaveViewer() { clearHover(); closeEdgePointer(); }
+window.addEventListener('pagehide', leaveViewer);
+window.addEventListener('blur', leaveViewer);
+window.addEventListener('visibilitychange', () => { if (document.hidden) leaveViewer(); }, true);
 function disconnect() {
-  closeEdgePointer();
+  leaveViewer();
   fpsOverlay.detach();
   if (connection) {
     const previous = connection;
     connection = null;
+    syncCursorStyle();
     previous.disconnect();
   }
 }
@@ -108,6 +146,7 @@ function connect(password) {
     rfb.compressionLevel = fpsEnabled ? 1 : 2;
     rfb.addEventListener('connect', () => {
       if (connection !== rfb) return;
+      syncCursorStyle();
       notice.style.display = 'none';
       rfb.focus();
       // Native code clears viewport coordinates while videoReady is false.
@@ -117,8 +156,9 @@ function connect(password) {
     });
     rfb.addEventListener('disconnect', (event) => {
       if (connection !== rfb) return;
-      closeEdgePointer();
+      leaveViewer();
       connection = null;
+      syncCursorStyle();
       fpsOverlay.detach();
       showNotice('画面连接已中断，正在等待重连…');
       post('disconnected', { clean: Boolean(event.detail.clean) });
@@ -160,8 +200,9 @@ function sendText(text) {
 }
 function setFPSMode(enabled, profile, markers, captured, cursor = false, cursorKey = '`', pauseFrames = false) {
   const changed = fpsEnabled !== Boolean(enabled);
-  if (enabled) closeEdgePointer(); // send the last up before FPS takes ownership
+  if (enabled) leaveViewer(); // hide ordinary hover and send the last edge up first
   fpsEnabled = Boolean(enabled);
+  syncCursorStyle();
   if (connection) {
     if (changed && fpsEnabled) connection._keyboard?._allKeysUp();
     if (changed && connection._rfbConnectionState === 'connected') RFB.messages.pointerEvent(connection._sock, 0, 0, 0);

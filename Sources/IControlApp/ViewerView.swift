@@ -31,6 +31,7 @@ struct ViewerView: NSViewRepresentable {
     func makeNSView(context: Context) -> ViewerContainer {
         let configuration = WKWebViewConfiguration()
         configuration.userContentController.add(context.coordinator, name: "iControl")
+        configuration.userContentController.addUserScript(GamePointer.viewerStyle)
         let view = WKWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
         view.allowsBackForwardNavigationGestures = false
@@ -50,6 +51,7 @@ struct ViewerView: NSViewRepresentable {
         context.coordinator.applyFPS()
     }
     static func dismantleNSView(_ view: ViewerContainer, coordinator: Coordinator) {
+        coordinator.model?.fpsController.setOrdinaryCursor(nil, from: .viewer)
         coordinator.model?.fpsController.releaseCapture()
         coordinator.model?.fpsController.captureChanged = nil
         coordinator.model?.fpsController.cursorModeChanged = nil
